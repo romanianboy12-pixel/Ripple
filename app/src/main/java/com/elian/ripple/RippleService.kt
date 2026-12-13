@@ -18,7 +18,7 @@ class RippleService : AccessibilityService() {
     private val rec = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val now = System.currentTimeMillis()
-            if (now - last < 3500) return
+            if (now - last < 3000) return
             last = now
             show()
         }
@@ -93,10 +93,10 @@ class RippleView(c: Context, private val bmp: Bitmap) : View(c) {
         half4 main(float2 p) {
             float2 d = p - center;
             float dist = length(d);
-            float w = 150.0;
+            float w = 85.0;
             float x = dist - time * maxR;
             float env = exp(-(x * x) / (w * w));
-            float amp = 140.0 * (1.0 - time);
+            float amp = 105.0 * (1.0 - time);
             float wave = (x / w) * env * amp;
             float2 dir = d / max(dist, 1.0);
             half4 c = image.eval((p + dir * wave) * scale);
@@ -120,7 +120,7 @@ class RippleView(c: Context, private val bmp: Bitmap) : View(c) {
 
     fun start(done: () -> Unit) {
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 3200
+            duration = 2600
             addUpdateListener { t = it.animatedValue as Float; invalidate() }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: Animator) { done() }

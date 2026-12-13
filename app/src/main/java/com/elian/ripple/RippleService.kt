@@ -7,20 +7,26 @@ import android.animation.ValueAnimator
 import android.content.*
 import android.graphics.*
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.*
 import android.view.accessibility.AccessibilityEvent
 import kotlin.math.hypot
 
 class RippleService : AccessibilityService() {
     private lateinit var wm: WindowManager
+    private val handler = Handler(Looper.getMainLooper())
     private var last = 0L
+
+    // cat asteapta pana face screenshot (ms)
+    private val delayMs = 400L
 
     private val rec = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val now = System.currentTimeMillis()
             if (now - last < 3000) return
             last = now
-            show()
+            handler.postDelayed({ show() }, delayMs)
         }
     }
 
@@ -38,6 +44,7 @@ class RippleService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         unregisterReceiver(rec)
         super.onDestroy()
     }

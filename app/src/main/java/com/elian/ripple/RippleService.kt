@@ -10,7 +10,6 @@ import android.os.Build
 import android.view.*
 import android.view.accessibility.AccessibilityEvent
 import kotlin.math.hypot
-import kotlin.math.sin
 
 class RippleService : AccessibilityService() {
     private lateinit var wm: WindowManager
@@ -19,7 +18,7 @@ class RippleService : AccessibilityService() {
     private val rec = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val now = System.currentTimeMillis()
-            if (now - last < 1500) return
+            if (now - last < 2000) return
             last = now
             show()
         }
@@ -44,37 +43,83 @@ class RippleService : AccessibilityService() {
     }
 
     private fun show() {
-        val v = RippleView(this)
+        if (Build.VERSION.SDK_INT < 33) return
+        takeScreenshot(
+            Display.DEFAULT_DISPLAY,
+            mainExecutor,
+            object : AccessibilityService.TakeScreenshotCallback {
+                override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                    val hb = result.hardwareBuffer
+                    val bmp = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)
+                    hb.close()
+                    if (bmp != null) showOverlay(bmp)
+                }
+
+                override fun onFailure(errorCode: Int) {}
+            }
+        )
+    }
+
+    private fun showOverlay(bmp: Bitmap) {
+        val v = RippleView(this, bmp)
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
+        lp.layoutInDisplayCutoutMode =
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         wm.addView(v, lp)
-        v.start { wm.removeView(v) }
+        v.start {
+            wm.removeView(v)
+            bmp.recycle()
+        }
     }
 }
 
-class RippleView(c: Context) : View(c) {
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-    }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val rgb = 0x4FC3F7
+class RippleView(c: Context, private val bmp: Bitmap) : View(c) {
+    private val agsl = """
+        uniform shader image;
+        uniform float2 center;
+        uniform float time;
+        uniform float maxR;
+        uniform float scale;
+
+        half4 main(float2 p) {
+            float2 d = p - center;
+            float dist = length(d);
+            float x = dist - time * maxR;
+            float env = x > 0.0 ? exp(-x * 0.06) : exp(x * 0.006);
+            float amp = 42.0 * (1.0 - time);
+            float wave = sin(x * 0.07) * env * amp;
+            float2 dir = d / max(dist, 1.0);
+            half4 c = image.eval((p + dir * wave) * scale);
+            float shine = cos(x * 0.07) * env * (1.0 - time) * 0.10;
+            c.rgb += half3(shine);
+            return c;
+        }
+    """.trimIndent()
+
+    private val shader = RuntimeShader(agsl)
+    private val paint = Paint()
     private var t = 0f
+
+    init {
+        shader.setInputShader(
+            "image",
+            BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        )
+        paint.shader = shader
+    }
 
     fun start(done: () -> Unit) {
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1500
+            duration = 1800
             addUpdateListener { t = it.animatedValue as Float; invalidate() }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: Animator) { done() }
@@ -84,41 +129,13 @@ class RippleView(c: Context) : View(c) {
     }
 
     override fun onDraw(c: Canvas) {
-        val cx = width.toFloat()
-        val cy = height * 0.38f
-        val max = hypot(width.toFloat(), height.toFloat()) * 0.85f
-
-        val gr = 260f * (1f - t) + 1f
-        val ga = ((1f - t) * 120).toInt()
-        glow.shader = RadialGradient(
-            cx, cy, gr,
-            intArrayOf((ga shl 24) or rgb, rgb),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        c.drawCircle(cx, cy, gr, glow)
-
-        for (i in 0..3) {
-            val tt = ((t - i * 0.12f) / 0.64f).coerceIn(0f, 1f)
-            if (tt <= 0f) continue
-            val eased = 1f - (1f - tt) * (1f - tt) * (1f - tt)
-            val fade = 1f - tt
-            val wobble = sin(tt * 25f + i) * 7f * fade
-            val r = max * eased + wobble
-            if (r < 2f) continue
-
-            val fa = (fade * 70).toInt()
-            fill.shader = RadialGradient(
-                cx, cy, r,
-                intArrayOf(rgb, rgb, (fa shl 24) or rgb),
-                floatArrayOf(0f, 0.65f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            c.drawCircle(cx, cy, r, fill)
-
-            ring.strokeWidth = 14f * fade + 2f
-            ring.color = (((fade * 230).toInt()) shl 24) or 0xB3E5FC
-            c.drawCircle(cx, cy, r, ring)
-        }
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val eased = 1f - (1f - t) * (1f - t)
+        shader.setFloatUniform("center", w, h * 0.38f)
+        shader.setFloatUniform("time", eased)
+        shader.setFloatUniform("maxR", hypot(w, h) * 1.1f)
+        shader.setFloatUniform("scale", bmp.width / w)
+        c.drawRect(0f, 0f, w, h, paint)
     }
 }

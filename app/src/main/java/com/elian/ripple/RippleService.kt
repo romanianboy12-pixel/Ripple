@@ -6,6 +6,7 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.*
 import android.graphics.*
+import android.os.Build
 import android.view.*
 import android.view.accessibility.AccessibilityEvent
 import kotlin.math.hypot
@@ -13,35 +14,28 @@ import kotlin.math.sin
 
 class RippleService : AccessibilityService() {
     private lateinit var wm: WindowManager
-    private var touched = false
+    private var last = 0L
 
     private val rec = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            when (i.action) {
-                Intent.ACTION_SCREEN_OFF -> touched = false
-                Intent.ACTION_USER_PRESENT -> {
-                    if (!touched) show()
-                    touched = false
-                }
-            }
+            val now = System.currentTimeMillis()
+            if (now - last < 1500) return
+            last = now
+            show()
         }
     }
 
     override fun onServiceConnected() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val f = IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_USER_PRESENT)
-        }
-        registerReceiver(rec, f)
-    }
-
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
-        if (e?.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) {
-            touched = true
+        val f = IntentFilter("com.elian.ripple.SHOW")
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(rec, f, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(rec, f)
         }
     }
 
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
     override fun onDestroy() {

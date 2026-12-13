@@ -18,7 +18,7 @@ class RippleService : AccessibilityService() {
     private val rec = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val now = System.currentTimeMillis()
-            if (now - last < 2000) return
+            if (now - last < 3500) return
             last = now
             show()
         }
@@ -93,13 +93,14 @@ class RippleView(c: Context, private val bmp: Bitmap) : View(c) {
         half4 main(float2 p) {
             float2 d = p - center;
             float dist = length(d);
+            float w = 150.0;
             float x = dist - time * maxR;
-            float env = x > 0.0 ? exp(-x * 0.06) : exp(x * 0.006);
-            float amp = 42.0 * (1.0 - time);
-            float wave = sin(x * 0.07) * env * amp;
+            float env = exp(-(x * x) / (w * w));
+            float amp = 140.0 * (1.0 - time);
+            float wave = (x / w) * env * amp;
             float2 dir = d / max(dist, 1.0);
             half4 c = image.eval((p + dir * wave) * scale);
-            float shine = cos(x * 0.07) * env * (1.0 - time) * 0.10;
+            float shine = (x / w) * env * (1.0 - time) * 0.14;
             c.rgb += half3(shine);
             return c;
         }
@@ -119,7 +120,7 @@ class RippleView(c: Context, private val bmp: Bitmap) : View(c) {
 
     fun start(done: () -> Unit) {
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1800
+            duration = 3200
             addUpdateListener { t = it.animatedValue as Float; invalidate() }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: Animator) { done() }
@@ -131,7 +132,7 @@ class RippleView(c: Context, private val bmp: Bitmap) : View(c) {
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val eased = 1f - (1f - t) * (1f - t)
+        val eased = 1f - Math.pow((1f - t).toDouble(), 1.6).toFloat()
         shader.setFloatUniform("center", w, h * 0.38f)
         shader.setFloatUniform("time", eased)
         shader.setFloatUniform("maxR", hypot(w, h) * 1.1f)

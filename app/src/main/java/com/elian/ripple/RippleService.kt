@@ -9,6 +9,7 @@ import android.graphics.*
 import android.view.*
 import android.view.accessibility.AccessibilityEvent
 import kotlin.math.hypot
+import kotlin.math.sin
 
 class RippleService : AccessibilityService() {
     private lateinit var wm: WindowManager
@@ -48,16 +49,21 @@ class RippleService : AccessibilityService() {
 }
 
 class RippleView(c: Context) : View(c) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 10f
-        color = 0xFF4FC3F7.toInt()
     }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val rgb = 0x4FC3F7
     private var t = 0f
 
     fun start(done: () -> Unit) {
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1000
+            duration = 1500
             addUpdateListener { t = it.animatedValue as Float; invalidate() }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: Animator) { done() }
@@ -67,13 +73,41 @@ class RippleView(c: Context) : View(c) {
     }
 
     override fun onDraw(c: Canvas) {
-        val max = hypot(width.toFloat(), height.toFloat()) * 0.8f
+        val cx = width.toFloat()
         val cy = height * 0.38f
-        for (i in 0..2) {
-            val tt = (t - i * 0.15f).coerceIn(0f, 1f)
+        val max = hypot(width.toFloat(), height.toFloat()) * 0.85f
+
+        val gr = 260f * (1f - t) + 1f
+        val ga = ((1f - t) * 120).toInt()
+        glow.shader = RadialGradient(
+            cx, cy, gr,
+            intArrayOf((ga shl 24) or rgb, rgb),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawCircle(cx, cy, gr, glow)
+
+        for (i in 0..3) {
+            val tt = ((t - i * 0.12f) / 0.64f).coerceIn(0f, 1f)
             if (tt <= 0f) continue
-            p.alpha = ((1 - tt) * 255).toInt()
-            c.drawCircle(width.toFloat(), cy, max * tt, p)
+            val eased = 1f - (1f - tt) * (1f - tt) * (1f - tt)
+            val fade = 1f - tt
+            val wobble = sin(tt * 25f + i) * 7f * fade
+            val r = max * eased + wobble
+            if (r < 2f) continue
+
+            val fa = (fade * 70).toInt()
+            fill.shader = RadialGradient(
+                cx, cy, r,
+                intArrayOf(rgb, rgb, (fa shl 24) or rgb),
+                floatArrayOf(0f, 0.65f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            c.drawCircle(cx, cy, r, fill)
+
+            ring.strokeWidth = 14f * fade + 2f
+            ring.color = (((fade * 230).toInt()) shl 24) or 0xB3E5FC
+            c.drawCircle(cx, cy, r, ring)
         }
     }
 }

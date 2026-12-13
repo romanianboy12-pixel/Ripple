@@ -13,18 +13,35 @@ import kotlin.math.sin
 
 class RippleService : AccessibilityService() {
     private lateinit var wm: WindowManager
+    private var touched = false
+
     private val rec = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            if (i.action == Intent.ACTION_USER_PRESENT) show()
+            when (i.action) {
+                Intent.ACTION_SCREEN_OFF -> touched = false
+                Intent.ACTION_USER_PRESENT -> {
+                    if (!touched) show()
+                    touched = false
+                }
+            }
         }
     }
 
     override fun onServiceConnected() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        registerReceiver(rec, IntentFilter(Intent.ACTION_USER_PRESENT))
+        val f = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        registerReceiver(rec, f)
     }
 
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+        if (e?.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) {
+            touched = true
+        }
+    }
+
     override fun onInterrupt() {}
 
     override fun onDestroy() {
